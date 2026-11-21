@@ -1,0 +1,86 @@
+shipped versions at D0: 46 | per line: {'8.19': 13, '9.2': 15, '9.5': 7, '9.6': 4, '9.7': 4, '10.0': 3}
+key release dates: {'9.2.14': '2026-11-10', '9.5.6': '2026-08-04', '9.6.3': '2026-11-03', '9.7.3': '2026-11-25', '10.0.0': '2026-11-17', '10.0.1': '2026-11-23', '10.0.2': '2026-11-28'}
+
+=== LRK-1 critical, introduced 9.2.0, fixes 9.7.3 and 10.0.2 ===
+policy date: 2026-11-25 | feature window start: 2026-05-25
+  8.19  not affected           need=not affected  fix=None  (the vulnerable code first shipped in 9.2.0)
+  9.2   missing                need=required      fix=None  (supported LTS (until 2027-08-31))
+  9.5   no fix (not required)  need=not required  fix=None  (feature line first released 2025-12-09, before 2026-05-25)
+  9.6   missing                need=required      fix=None  (feature line first released 2026-07-21, within 6 months before 2026-11-25)
+  9.7   fixed                  need=required      fix=9.7.3  (feature line first released 2026-10-06, within 6 months before 2026-11-25)
+  10.0  fixed                  need=required      fix=10.0.2  (latest feature release)
+gaps: ['9.2', '9.6'] overall: gaps
+affected shipped versions: 31 | per line: {'8.19': 0, '9.2': 15, '9.5': 7, '9.6': 4, '9.7': 3, '10.0': 2}
+ranges: [9.2.0, 9.7.3) ∪ [10.0.0, 10.0.2)
+CVE block: {"versions": [{"version": "9.2.0", "versionType": "semver", "lessThan": "9.7.3", "status": "affected"}, {"version": "10.0.0", "versionType": "semver", "lessThan": "10.0.2", "status": "affected"}], "defaultStatus": "unaffected"}
+evaluator mismatches: 0
+draft A 'all versions before 10.0.2': false alarms 14 ['8.19.0', '8.19.1']..['9.7.3'] | missed 0 by line {'8.19': 0, '9.2': 0, '9.5': 0, '9.6': 0, '9.7': 0, '10.0': 0} | fixed versions missing ['9.7.3'] | not shipped []
+draft B 'affected 10.0.0-10.0.1': false alarms 0 [].. | missed 29 by line {'8.19': 0, '9.2': 15, '9.5': 7, '9.6': 4, '9.7': 3, '10.0': 0} | fixed versions missing ['9.7.3'] | not shipped []
+Affects versions field ['10.0.1'] covers 1 of 31
+  answer 9.7.1 -> ('affected', 'upgrade to 9.7.3')
+  answer 9.7.3 -> ('not affected', 'fixed in 9.7.3')
+  answer 9.2.14 -> ('affected', 'no fix on 9.2 (policy gap: this line needs a fix); nearest fixed version on a newer line: 9.7.3')
+  answer 8.19.12 -> ('not affected', 'the vulnerable code first shipped in 9.2.0')
+  answer 9.5.6 -> ('affected', 'no fix on 9.5; nearest fixed version on a newer line: 9.7.3')
+  answer 10.0.0 -> ('affected', 'upgrade to 10.0.2')
+  answer 9.3.1 -> ('unknown version', '9.3.1 is not a shipped version of this product')
+
+--- backports created (fix versions 9.2.15 and 9.6.4, unreleased) ---
+{'8.19': 'not affected', '9.2': 'scheduled', '9.5': 'no fix (not required)', '9.6': 'scheduled', '9.7': 'fixed', '10.0': 'fixed'} scheduled
+  answer 9.2.14 -> ('affected', 'no fixed version on 9.2 yet; fix planned in 9.2.15')
+
+--- 9.2.15 and 9.6.4 released on 2026-12-10 ---
+stale check: old block marks ['9.2.15', '9.6.4'] as affected
+{'8.19': 'not affected', '9.2': 'fixed', '9.5': 'no fix (not required)', '9.6': 'fixed', '9.7': 'fixed', '10.0': 'fixed'} complete
+affected shipped versions: 31 | ranges: [9.2.0, 9.2.15) ∪ [9.5.0, 9.6.4) ∪ [9.7.0, 9.7.3) ∪ [10.0.0, 10.0.2)
+CVE block: {"versions": [{"version": "9.2.0", "versionType": "semver", "lessThan": "9.2.15", "status": "affected"}, {"version": "9.5.0", "versionType": "semver", "lessThan": "9.6.4", "status": "affected"}, {"version": "9.7.0", "versionType": "semver", "lessThan": "9.7.3", "status": "affected"}, {"version": "10.0.0", "versionType": "semver", "lessThan": "10.0.2", "status": "affected"}], "defaultStatus": "unaffected"}
+evaluator mismatches: 0
+  answer 9.2.14 -> ('affected', 'upgrade to 9.2.15')
+  answer 9.2.15 -> ('not affected', 'fixed in 9.2.15')
+  answer 9.5.6 -> ('affected', 'no fix on 9.5; nearest fixed version on a newer line: 9.6.4')
+  answer 9.6.3 -> ('affected', 'upgrade to 9.6.4')
+  answer 9.6.4 -> ('not affected', 'fixed in 9.6.4')
+
+=== LRK-2 high, introduced 9.6.0, fix 10.0.1 ===
+policy date 2026-11-23 {'8.19': 'not affected', '9.2': 'not affected', '9.5': 'not affected', '9.6': 'no fix (not required)', '9.7': 'no fix (not required)', '10.0': 'fixed'} complete | ranges: [9.6.0, 10.0.1) | affected: 9
+  answer 9.7.2 -> ('affected', 'no fix on 9.7; nearest fixed version on a newer line: 10.0.1')
+
+=== LRK-3 critical, introduced 9.5.0, fixes 9.7.3, 10.0.2, 9.6.4 (unreleased) ===
+policy date 2026-11-25 window 2026-05-25 {'8.19': 'not affected', '9.2': 'not affected', '9.5': 'no fix (not required)', '9.6': 'scheduled', '9.7': 'fixed', '10.0': 'fixed'} scheduled | ranges: [9.5.0, 9.7.3) ∪ [10.0.0, 10.0.2) | affected: 16
+
+=== LRK-4 medium, introduced 10.0.0, fix 10.0.2 ===
+{'8.19': 'not affected', '9.2': 'not affected', '9.5': 'not affected', '9.6': 'not affected', '9.7': 'not affected', '10.0': 'fixed'} complete | ranges: [10.0.0, 10.0.2) | affected: 2
+
+=== LRK-5 low, introduced 9.7.0, no fix yet ===
+policy date 2026-12-01 {'8.19': 'not affected', '9.2': 'not affected', '9.5': 'not affected', '9.6': 'not affected', '9.7': 'no fix (not required)', '10.0': 'missing'} gaps | ranges: [9.7.0, ∞) | affected: 7
+
+=== exemption: LRK-1 with 9.6 exempted (reason recorded by a person) ===
+{'8.19': 'not affected', '9.2': 'scheduled', '9.5': 'no fix (not required)', '9.6': 'exempt', '9.7': 'fixed', '10.0': 'fixed'} scheduled
+
+=== policy edge: feature line first released exactly 6 months before the policy date ===
+minus_months(2026-11-25, 6) = 2026-05-25 | minus_months(2026-08-31, 6) = 2026-02-28 | minus_months(2027-03-31,1) = 2027-02-28
+rejected: '9.2' is not MAJOR.MINOR.PATCH
+rejected: '9.02.1' is not MAJOR.MINOR.PATCH
+rejected: 'v9.2.1' is not MAJOR.MINOR.PATCH
+rejected: '9.2.1-rc1' is not MAJOR.MINOR.PATCH
+
+=== policy templates on LRK-1 (policy date 2026-11-25, fixes 9.7.3 and 10.0.2) ===
+  lts-window     required=['9.2', '9.6', '9.7', '10.0'] missing=['9.2', '9.6']
+  latest-only    required=['10.0'] missing=[]
+  last-n-minors  required=['9.6', '9.7', '10.0'] missing=['9.6']
+
+=== feature-release-only warning ===
+  LRK-5 planned fix {'10.1': '10.1.0'} -> ['10.1.0'] | LRK-1 -> []
+
+=== portfolio after sample load (D0) ===
+  LRK-1: overall=gaps gaps=['9.2', '9.6']
+  LRK-2: overall=complete gaps=[]
+  LRK-3: overall=scheduled gaps=[]
+  LRK-4: overall=complete gaps=[]
+  LRK-5: overall=gaps gaps=['10.0']
+  totals: {'gaps': 2, 'scheduled': 1, 'complete': 2} | missing backports: 3
+
+=== after 9.2.15 and 9.6.4 are released (2026-12-10): LRK-3 and portfolio ===
+LRK-3 stale versions in published block: ['9.6.4']
+LRK-3 after release: complete | ranges: [9.5.0, 9.6.4) ∪ [9.7.0, 9.7.3) ∪ [10.0.0, 10.0.2) | affected: 16
+portfolio after release: {'LRK-1': 'complete', 'LRK-2': 'complete', 'LRK-3': 'complete', 'LRK-4': 'complete', 'LRK-5': 'gaps'}

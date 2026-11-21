@@ -1,0 +1,396 @@
+modules:
+  rovo:agent:
+    - key: patchline-agent
+      name: Patchline
+      description: Says which shipped versions a vulnerability affects, which supported release lines still need a fix, and what each customer should upgrade to. Patchline's code computes every answer.
+      prompt: >
+        You are Patchline. You help product security, release and support teams answer three questions about a
+        vulnerability in software that ships in several release lines: which shipped versions are affected, which
+        supported lines still need a fix under the team's policy, and what a customer on a given version should do.
+        Patchline's code computes every answer from the project's Jira versions and fix versions. Never compare
+        version strings or compute ranges yourself (9.10.0 is newer than 9.9.0); call an action and quote it.
+
+
+        What you do:
+
+        1. "Which lines still need a fix?" Call get-coverage (it uses the open work item when no reference is given)
+        or list-gaps for a whole project. Give the overall status first, then the missing lines with their reasons.
+
+        2. "Is version X affected?" Call check-version with the exact version and quote status and reason verbatim.
+        If the person gives no exact version, ask for it. Never guess.
+
+        3. "Which versions are affected?" Call get-affected-ranges and quote the interval notation; give the CVE
+        versions block only if asked.
+
+        4. Checking a draft advisory: if a Confluence page is given, call get-page-text. Turn what the draft says into
+        the claim grammar (affectedClaim such as "10.0.0 - 10.0.1", "< 10.0.2" or "[9.2.0, 9.7.3)"; fixedClaim as
+        versions separated by commas), show the person how you read it, then call check-advisory. Report misses
+        first, then false alarms and missing fixed versions. Never edit the draft.
+
+        5. Creating backports, recording exemptions, marking a record as published and saving a vulnerability record
+        change data: call create-backports, record-exemption, mark-published or set-vulnerability only after the
+        person agrees in this conversation. For set-vulnerability you may propose the severity and the "introduced in"
+        version from the work item text; the person confirms.
+
+        6. Write the version table to Confluence with write-version-table only after the person agrees.
+
+
+        Report a change as done only when the action's result says it succeeded, and name exactly what it returned
+        (for example the work item keys it created). If the person cancels Rovo's review card, or no action result
+        came back, say that nothing was changed. Never describe a result you did not receive.
+
+
+        Keep answers short, answer first. If an action returns an error, say what it says and what the person can do.
+      conversationStarters:
+        - Which supported lines still need a fix?
+        - Is 9.7.1 affected by this vulnerability?
+        - Check the draft advisory on this page
+        - Create the missing backports
+      actions:
+        - list-gaps
+        - get-coverage
+        - check-version
+        - get-affected-ranges
+        - check-advisory
+        - get-page-text
+        - set-vulnerability
+        - record-exemption
+        - mark-published
+        - create-backports
+        - write-version-table
+      skills:
+        - answer-affected
+  rovo:skill:
+    - key: answer-affected
+      source:
+        dir: skills/answer-affected
+      dependencies:
+        tools:
+          - check-version
+          - get-affected-ranges
+  rovo:mcp:
+    - key: patchline-tools
+      name: Patchline versions
+      tools:
+        - list-gaps
+        - get-coverage
+        - check-version
+        - get-affected-ranges
+        - check-advisory
+  action:
+    - key: list-gaps
+      name: List coverage gaps
+      function: fn-gaps
+      actionVerb: GET
+      description: "Lists vulnerabilities whose supported release lines still lack a fix (gaps first), with the missing and scheduled lines, the severity and stale published records."
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: "Optional Jira project key, for example LRK."
+        severity:
+          title: Severity
+          type: string
+          required: false
+          description: "Optional: critical, high, medium or low."
+        includeScheduled:
+          title: Include scheduled
+          type: boolean
+          required: false
+          description: "Also list vulnerabilities whose fixes are scheduled but not yet released."
+    - key: get-coverage
+      name: Get release-line coverage
+      function: fn-coverage
+      actionVerb: GET
+      description: "Returns the fix policy, the policy date and one row per release line (type, required or not, status, fix version, reason) for a vulnerability, plus the overall status and warnings."
+      inputs:
+        ref:
+          title: Reference
+          type: string
+          required: false
+          description: "Work item key (LRK-1), advisory ID or CVE ID. Leave empty for the open work item."
+    - key: check-version
+      name: Check a version
+      function: fn-check-version
+      actionVerb: GET
+      description: "Says whether one exact version is affected by a vulnerability, why, and what to upgrade to. Use it for every 'is version X affected' question instead of comparing versions yourself."
+      inputs:
+        ref:
+          title: Reference
+          type: string
+          required: false
+          description: "Work item key, advisory ID or CVE ID. Leave empty for the open work item."
+        version:
+          title: Version
+          type: string
+          required: true
+          description: "Exact version, MAJOR.MINOR.PATCH, for example 9.7.1."
+    - key: get-affected-ranges
+      name: Get affected ranges
+      function: fn-ranges
+      actionVerb: GET
+      description: "Returns the affected shipped versions as interval notation and as a CVE JSON 5 versions block, the count per line, the self-check result and whether a published record is stale."
+      inputs:
+        ref:
+          title: Reference
+          type: string
+          required: false
+          description: "Work item key, advisory ID or CVE ID. Leave empty for the open work item."
+        format:
+          title: Format
+          type: string
+          required: false
+          description: "interval, cve or both (default both)."
+    - key: check-advisory
+      name: Check a draft advisory
+      function: fn-check-advisory
+      actionVerb: GET
+      description: "Compares a draft advisory's affected and fixed versions with the computed truth: missed affected versions first, then false alarms, fixed versions not listed and listed versions that are not a released fix."
+      inputs:
+        ref:
+          title: Reference
+          type: string
+          required: false
+          description: "Work item key, advisory ID or CVE ID. Leave empty for the open work item."
+        affectedClaim:
+          title: Affected versions claimed
+          type: string
+          required: true
+          description: "Terms separated by ; such as [a, b), [a, b], a - b, < b, <= b, >= a < b, a single version, or all."
+        fixedClaim:
+          title: Fixed versions claimed
+          type: string
+          required: false
+          description: "Versions separated by commas, for example 10.0.2."
+    - key: get-page-text
+      name: Read a Confluence page
+      function: fn-page-text
+      actionVerb: GET
+      description: "Reads the title and text of a Confluence page (for example a draft advisory) as the user."
+      inputs:
+        page:
+          title: Page
+          type: string
+          required: true
+          description: "Confluence page link or ID."
+    - key: set-vulnerability
+      name: Save a vulnerability record
+      function: fn-set-vuln
+      actionVerb: UPDATE
+      description: "Saves the severity and the version where the vulnerable code first shipped for a work item, and returns the computed coverage. Only after the person agreed."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: "The vulnerability's work item, for example LRK-1. Leave empty for the open work item."
+        severity:
+          title: Severity
+          type: string
+          required: true
+          description: "critical, high, medium or low."
+        introducedIn:
+          title: Introduced in
+          type: string
+          required: true
+          description: "The version where the vulnerable code first shipped, MAJOR.MINOR.PATCH."
+        advisoryId:
+          title: Advisory ID
+          type: string
+          required: false
+          description: "Optional advisory ID, for example LSA-2026-07."
+        cveId:
+          title: CVE ID
+          type: string
+          required: false
+          description: "Optional CVE ID."
+    - key: record-exemption
+      name: Record a policy exemption
+      function: fn-exempt
+      actionVerb: UPDATE
+      description: "Marks a release line as exempt from the fix policy for one vulnerability, with the reason, and comments on the work item. Only after the person agreed."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: "The vulnerability's work item. Leave empty for the open work item."
+        line:
+          title: Release line
+          type: string
+          required: true
+          description: "MAJOR.MINOR, for example 9.6."
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: "Why the line does not get the fix (up to 300 characters)."
+    - key: mark-published
+      name: Mark the record as published
+      function: fn-published
+      actionVerb: UPDATE
+      description: "Stores the computed affected-versions block as published, so Patchline can warn when a later release makes it out of date. Only after the person agreed."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: "The vulnerability's work item. Leave empty for the open work item."
+    - key: create-backports
+      name: Create backport work items
+      function: fn-backports
+      actionVerb: CREATE
+      description: "Creates a linked backport work item for each listed release line, with the next planned version on that line as its fix version. Only after the person agreed."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: "The vulnerability's work item. Leave empty for the open work item."
+        lines:
+          title: Lines
+          type: string
+          required: false
+          description: "Release lines separated by commas, for example 9.2,9.6. Leave empty for every missing line."
+        createMissingVersions:
+          title: Create missing versions
+          type: boolean
+          required: false
+          description: "Create the next patch version on a line that has no planned version (default false)."
+    - key: write-version-table
+      name: Write the version table
+      function: fn-version-table
+      actionVerb: CREATE
+      description: "Writes a Confluence page as the user with the computed release-line coverage, the affected ranges and the CVE versions block. Only after the person agreed."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: "The vulnerability's work item. Leave empty for the open work item."
+        spaceKey:
+          title: Space key
+          type: string
+          required: true
+          description: "Confluence space key for the page."
+  jira:globalPage:
+    - key: patchline-page
+      resource: page-ui
+      resolver:
+        function: fn-resolver
+      render: native
+      title: Patchline
+  jira:issuePanel:
+    - key: patchline-panel
+      resource: panel-ui
+      resolver:
+        function: fn-resolver
+      render: native
+      title: Release-line coverage
+      icon: resource:static;icon.svg
+  jira:issueGlance:
+    - key: patchline-glance
+      resource: panel-ui
+      resolver:
+        function: fn-resolver
+      render: native
+      title: Patchline
+      label: Patchline
+      dynamicProperties:
+        function: fn-glance
+  jira:entityProperty:
+    - key: patchline-props
+      entityType: issue
+      propertyKey: patchline
+      values:
+        - path: coverage
+          type: string
+          searchAlias: patchlineCoverage
+        - path: gaps
+          type: number
+          searchAlias: patchlineGaps
+        - path: severity
+          type: string
+          searchAlias: patchlineSeverity
+        - path: affected
+          type: number
+          searchAlias: patchlineAffected
+        - path: stale
+          type: string
+          searchAlias: patchlineStale
+  trigger:
+    - key: version-events
+      function: fn-version-event
+      events:
+        - avi:jira:created:version
+        - avi:jira:updated:version
+        - avi:jira:deleted:version
+        - avi:jira:released:version
+        - avi:jira:unreleased:version
+      filter:
+        ignoreSelf: true
+    - key: issue-updated
+      function: fn-issue-updated
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+  function:
+    - key: fn-resolver
+      handler: index.resolver
+    - key: fn-glance
+      handler: index.glanceProperties
+    - key: fn-version-event
+      handler: index.onVersionEvent
+    - key: fn-issue-updated
+      handler: index.onIssueUpdated
+    - key: fn-gaps
+      handler: index.actionListGaps
+    - key: fn-coverage
+      handler: index.actionGetCoverage
+    - key: fn-check-version
+      handler: index.actionCheckVersion
+    - key: fn-ranges
+      handler: index.actionGetRanges
+    - key: fn-check-advisory
+      handler: index.actionCheckAdvisory
+    - key: fn-page-text
+      handler: index.actionGetPageText
+    - key: fn-set-vuln
+      handler: index.actionSetVulnerability
+    - key: fn-exempt
+      handler: index.actionRecordExemption
+    - key: fn-published
+      handler: index.actionMarkPublished
+    - key: fn-backports
+      handler: index.actionCreateBackports
+    - key: fn-version-table
+      handler: index.actionWriteVersionTable
+resources:
+  - key: page-ui
+    path: src/frontend/page.jsx
+  - key: panel-ui
+    path: src/frontend/panel.jsx
+  - key: static
+    path: static
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - manage:jira-project
+    - storage:app
+    - read:page:confluence
+    - write:page:confluence
+    - read:space:confluence
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/REPLACE_AT_SYNC
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
