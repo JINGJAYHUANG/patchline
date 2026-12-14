@@ -44,7 +44,7 @@ async function evaluated(payload) {
   const vuln = await resolveRef(ref);
   if (!vuln) return { error: notFound(ref) };
   const ev = await evaluate(vuln);
-  if (!ev.ok) return { error: { ok: false, error: ev.error } };
+  if (!ev.ok) return { error: ev.status === 403 || ev.status === 404 ? notFound(ref) : { ok: false, error: ev.error } };
   return { ev };
 }
 
@@ -97,7 +97,7 @@ export const actionWriteVersionTable = (payload) => guarded('write-version-table
   const spaceKey = String(payload?.spaceKey ?? '').trim();
   if (!spaceKey) return { ok: false, error: 'Give the Confluence space key for the page.' };
   const ev = await evaluate(vuln);
-  if (!ev.ok) return { ok: false, error: ev.error };
+  if (!ev.ok) return ev.status === 403 || ev.status === 404 ? notFound(ref) : { ok: false, error: ev.error };
   const name = vuln.advisoryId || vuln.cveId || vuln.issueKey;
   const blocks = [
     { p: `Computed by Patchline from the Jira versions of ${vuln.projectKey} on ${ev.product.evalDate}. Work item ${vuln.issueKey}: ${ev.item.summary}. Severity ${vuln.severity}; the vulnerable code first shipped in ${vuln.introducedIn}.` },

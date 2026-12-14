@@ -5,7 +5,7 @@
 
 import { sampleVersions, sampleLines, SAMPLE_ITEMS, PRODUCT_NAME } from '../engine/demo.js';
 import { todayIso } from '../engine/dates.js';
-import { createVersion, deleteVersion, createItem, deleteItem, getProject, listVersions, searchItems } from '../platform/jira.js';
+import { createVersion, deleteVersion, createItem, deleteItem, getProject, listVersions, searchItems, hasProjectPermission } from '../platform/jira.js';
 import { getSample, setSample, saveProduct, getVuln, deleteVuln, getProduct, deleteProduct } from '../store/kv.js';
 import { setVulnerability, markPublished, productSettings } from './patchline.js';
 
@@ -17,9 +17,13 @@ const normKey = (k) => String(k ?? '').trim().toUpperCase();
 export async function sampleStep({ projectKey, index }) {
   const key = normKey(projectKey);
   if (!/^[A-Z][A-Z0-9_]+$/.test(key)) return { ok: false, error: 'Choose a Jira project.' };
+  if (!Number.isInteger(index) || index < 0 || index >= SAMPLE_STEPS) return { ok: false, error: 'Invalid sample step.' };
+  if (!(await hasProjectPermission(key, 'ADMINISTER_PROJECTS'))) {
+    return { ok: false, error: `You need Administer Projects permission on ${key} to load sample data.` };
+  }
   let record = await getSample(key);
+  if (record?.complete) return { ok: false, error: `Sample data is already loaded in ${key}. Remove it first.` };
   if (index === 0) {
-    if (record?.complete) return { ok: false, error: `Sample data is already loaded in ${key}. Remove it first.` };
     const project = await getProject(key);
     if (!project.ok) return { ok: false, error: `Could not read project ${key} (HTTP ${project.status}).` };
     const existing = await listVersions(key);
@@ -89,6 +93,10 @@ export async function sampleStatus(projectKey) {
  */
 export async function sampleRemove(projectKey) {
   const key = normKey(projectKey);
+  if (!/^[A-Z][A-Z0-9_]+$/.test(key)) return { ok: false, error: 'Choose a Jira project.' };
+  if (!(await hasProjectPermission(key, 'ADMINISTER_PROJECTS'))) {
+    return { ok: false, error: `You need Administer Projects permission on ${key} to remove sample data.` };
+  }
   const record = await getSample(key);
   if (!record) return { ok: false, error: `No sample data is recorded for ${key}.` };
   const started = Date.now();
@@ -100,31 +108,47 @@ export async function sampleRemove(projectKey) {
     }
     const found = await searchItems(`project = "${key}" AND labels = backport AND text ~ "Created by Patchline"`, { asApp: true, max: 50 });
     for (const it of found.items ?? []) if (!items.includes(it.key)) items.push(it.key);
-    record.removal = { items, versions: Object.entries(record.versionIds), deletedItems: 0, deletedVersions: 0, failed: [] };
+    record.removal = { items, versions: Object.entries(record.versionIds), deletedItems: 0, deletedVersions: 0, failed: [], failedItems: [], failedVersions: [] };
     await setSample(key, record);
   }
   const r = record.removal;
+  r.failedItems ??= [];
+  r.failedVersions ??= [];
   while (r.items.length && Date.now() - started < 18000) {
     const issueKey = r.items.shift();
     const res = await deleteItem(issueKey);
-    if (res.ok) r.deletedItems++;
-    else r.failed.push(issueKey);
-    const vuln = await getVuln(issueKey);
-    if (vuln) await deleteVuln(vuln);
+    if (res.ok) {
+      r.deletedItems++;
+      const vuln = await getVuln(issueKey);
+      if (vuln) await deleteVuln(vuln);
+    } else {
+      r.failed.push(issueKey);
+      r.failedItems.push(issueKey);
+    }
   }
   while (!r.items.length && r.versions.length && Date.now() - started < 18000) {
     const [name, id] = r.versions.shift();
     const res = await deleteVersion(id);
-    if (res.ok) r.deletedVersions++;
-    else r.failed.push(`version ${name}`);
+    if (res.ok) {
+      r.deletedVersions++;
+    } else {
+      r.failed.push(`version ${name}`);
+      r.failedVersions.push([name, id]);
+    }
   }
   if (r.items.length || r.versions.length) {
     await setSample(key, record);
     return { ok: true, done: false, message: `Removing… ${r.deletedItems} work items and ${r.deletedVersions} versions deleted so far.` };
   }
-  const product = await getProduct(key);
-  if (product?.sample) await deleteProduct(key);
-  await setSample(key, null);
+  if (r.failed.length === 0) {
+    const product = await getProduct(key);
+    if (product?.sample) await deleteProduct(key);
+    await setSample(key, null);
+  } else {
+    const remainingItems = Object.fromEntries(r.failedItems.map((ik, i) => [String(i + 1), ik]));
+    const remainingVersions = Object.fromEntries(r.failedVersions);
+    await setSample(key, { ...record, items: remainingItems, versionIds: remainingVersions, complete: false, removal: null });
+  }
   return {
     ok: r.failed.length === 0,
     done: true,

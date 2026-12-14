@@ -25,7 +25,7 @@ const safe = (fn) => async (req) => {
 resolver.define('portfolio', safe(async () => {
   const p = await portfolio();
   const samples = {};
-  for (const key of await listProductKeys()) samples[key] = await sampleStatus(key);
+  for (const prod of p.products) samples[prod.projectKey] = await sampleStatus(prod.projectKey);
   return { ok: true, ...p, samples, steps: SAMPLE_STEPS, severities: SEVERITIES, templates: TEMPLATES };
 }));
 
@@ -51,7 +51,7 @@ resolver.define('vuln', safe(async ({ payload, context }) => {
     return { ok: true, record: null, issueKey: key, summary, severities: SEVERITIES };
   }
   const ev = await evaluate(vuln);
-  if (!ev.ok) return ev;
+  if (!ev.ok) return ev.status === 403 || ev.status === 404 ? { ok: false, error: 'No Patchline record found, or you cannot view it.' } : ev;
   return { ok: true, record: panelView(ev), issueKey: vuln.issueKey, isBackport: vuln.issueKey !== key, severities: SEVERITIES };
 }));
 
@@ -64,7 +64,7 @@ resolver.define('checkVersion', safe(async ({ payload, context }) => {
   const vuln = await resolveRef(payload?.ref || issueOf(context));
   if (!vuln) return { ok: false, error: 'No Patchline record on this work item.' };
   const ev = await evaluate(vuln);
-  if (!ev.ok) return ev;
+  if (!ev.ok) return ev.status === 403 || ev.status === 404 ? { ok: false, error: 'No Patchline record on this work item.' } : ev;
   const a = versionAnswer(ev, payload?.version);
   return a.ok === false ? a : { ok: true, ...a };
 }));
@@ -129,6 +129,7 @@ export async function onIssueUpdated(event) {
     const relevant = (event?.changelog?.items ?? []).some((i) => ['Fix Version', 'fixVersions', 'Version', 'status', 'Link'].includes(i.field));
     if (!relevant) return;
     const vuln = await getVuln(parent);
+    if (!vuln) return;
     const out = await recomputeProject(vuln.projectKey, { asApp: true });
     console.log(`issue-updated ${key} -> ${parent} ${JSON.stringify(out).slice(0, 200)}`);
   } catch (error) {

@@ -37,7 +37,7 @@ export async function productSettings(projectKey) {
 export async function productView(projectKey, { asApp = false, today = todayUtc() } = {}) {
   const settings = await productSettings(projectKey);
   const got = await jira.listVersions(projectKey, { asApp });
-  if (!got.ok) return { ok: false, error: `Could not read the versions of ${projectKey}: ${got.error}` };
+  if (!got.ok) return { ok: false, status: got.status, error: `Could not read the versions of ${projectKey}: ${got.error}` };
   const product = buildProduct(got.versions, settings.lines, today);
   return { ok: true, settings, product, versions: got.versions };
 }
@@ -46,6 +46,9 @@ export async function productView(projectKey, { asApp = false, today = todayUtc(
 export async function saveProductSettings({ projectKey, template, lines, featureWindowMonths, n, confirmLatestOnly }) {
   const key = clip(projectKey, 20).toUpperCase();
   if (!key) return { ok: false, error: 'Choose a Jira project.' };
+  if (!(await jira.hasProjectPermission(key, 'ADMINISTER_PROJECTS'))) {
+    return { ok: false, error: `You need Administer Projects permission on ${key} to change its Patchline settings.` };
+  }
   const current = await productSettings(key);
   const tpl = template ?? current.template;
   if (!TEMPLATES.includes(tpl)) return { ok: false, error: `Template must be one of ${TEMPLATES.join(', ')}.` };
@@ -88,10 +91,16 @@ async function fixVersionsOf(vuln, item, { asApp }) {
 /** Everything Patchline computes for one vulnerability record. */
 export async function evaluate(vuln, { asApp = false, today = todayUtc() } = {}) {
   const got = await jira.getItem(vuln.issueKey, { asApp });
-  if (!got.ok) return { ok: false, error: `Could not read ${vuln.issueKey} (HTTP ${got.status}).` };
+  if (!got.ok) {
+    const masked = !asApp && (got.status === 403 || got.status === 404);
+    return { ok: false, status: got.status, error: masked ? 'No Patchline record found, or you cannot view it.' : `Could not read ${vuln.issueKey} (HTTP ${got.status}).` };
+  }
   const item = got.item;
   const pv = await productView(vuln.projectKey, { asApp, today });
-  if (!pv.ok) return pv;
+  if (!pv.ok) {
+    const masked = !asApp && (pv.status === 403 || pv.status === 404);
+    return masked ? { ok: false, status: pv.status, error: 'No Patchline record found, or you cannot view it.' } : pv;
+  }
   const { product, settings } = pv;
   const fixVersions = await fixVersionsOf(vuln, item, { asApp });
   const cov = coverage(product, { severity: vuln.severity, introducedIn: vuln.introducedIn, fixVersions, exemptions: vuln.exemptions ?? [] }, settings, today);
@@ -285,6 +294,9 @@ export async function setVulnerability({ issueKey, severity, introducedIn, advis
   }
   const got = await jira.getItem(key);
   if (!got.ok) return { ok: false, error: `Could not read ${key} (HTTP ${got.status}).` };
+  if (!(await jira.hasIssuePermission(key, 'EDIT_ISSUES'))) {
+    return { ok: false, error: `You need permission to edit ${key} to save a Patchline record.` };
+  }
   const existing = (await store.getVuln(key)) ?? {};
   const vuln = {
     ...existing,
@@ -310,6 +322,14 @@ export async function setVulnerability({ issueKey, severity, introducedIn, advis
 export async function recordExemption({ issueKey, line, reason }) {
   const vuln = await resolveRef(issueKey);
   if (!vuln) return { ok: false, error: `No Patchline record on ${issueKey}. Set the vulnerability first.` };
+  const got = await jira.getItem(vuln.issueKey);
+  if (!got.ok) {
+    const masked = got.status === 403 || got.status === 404;
+    return { ok: false, error: masked ? `No Patchline record on ${issueKey}. Set the vulnerability first.` : `Could not read ${vuln.issueKey} (HTTP ${got.status}).` };
+  }
+  if (!(await jira.hasIssuePermission(vuln.issueKey, 'EDIT_ISSUES'))) {
+    return { ok: false, error: `You need permission to edit ${vuln.issueKey} to record an exemption.` };
+  }
   const why = clip(reason, 300);
   if (!why) return { ok: false, error: 'Give the reason for the exemption (up to 300 characters).' };
   const ln = String(line ?? '').trim();
@@ -330,7 +350,10 @@ export async function markPublished({ issueKey }) {
   const vuln = await resolveRef(issueKey);
   if (!vuln) return { ok: false, error: `No Patchline record on ${issueKey}.` };
   const ev = await evaluate(vuln);
-  if (!ev.ok) return ev;
+  if (!ev.ok) return ev.status === 403 || ev.status === 404 ? { ok: false, error: `No Patchline record on ${issueKey}.` } : ev;
+  if (!(await jira.hasIssuePermission(vuln.issueKey, 'EDIT_ISSUES'))) {
+    return { ok: false, error: `You need permission to edit ${vuln.issueKey} to mark its record as published.` };
+  }
   if (ev.selfCheckMismatches.length) return { ok: false, error: `The computed block does not pass its self-check for ${ev.selfCheckMismatches.join(', ')}; nothing was stored.` };
   const published = { block: ev.block, notation: ev.notation, on: todayUtc() };
   const next = { ...vuln, published };
@@ -345,7 +368,10 @@ export async function createBackports({ issueKey, lines, createMissingVersions =
   const vuln = await resolveRef(issueKey);
   if (!vuln) return { ok: false, error: `No Patchline record on ${issueKey}.` };
   const ev = await evaluate(vuln);
-  if (!ev.ok) return ev;
+  if (!ev.ok) return ev.status === 403 || ev.status === 404 ? { ok: false, error: `No Patchline record on ${issueKey}.` } : ev;
+  if (!(await jira.hasIssuePermission(vuln.issueKey, 'EDIT_ISSUES'))) {
+    return { ok: false, error: `You need permission to edit ${vuln.issueKey} to create backports for it.` };
+  }
   const wanted = String(lines ?? '').split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
   const targets = wanted.length ? wanted : ev.coverage.gaps;
   if (!targets.length) return { ok: true, created: [], message: 'No line is missing a fix.' };
@@ -387,6 +413,7 @@ export async function createBackports({ issueKey, lines, createMissingVersions =
     created.push({ workItem: res.key, line: ln, fixVersion: target });
     if (!target) notes.push(`no planned version on ${ln}; none set`);
   }
+  if (!created.length) return { ok: true, created, notes, overall: ev.coverage.overall };
   const next = { ...vuln, backportKeys };
   await store.saveVuln(next);
   const ev2 = await evaluate(next);
@@ -397,17 +424,22 @@ export async function createBackports({ issueKey, lines, createMissingVersions =
 export async function checkAdvisory({ ref, affectedClaim, fixedClaim, save = false }) {
   const vuln = await resolveRef(ref);
   if (!vuln) return { ok: false, error: `No Patchline record for "${ref}".` };
+  const ev = await evaluate(vuln);
+  if (!ev.ok) return ev.status === 403 || ev.status === 404 ? { ok: false, error: `No Patchline record for "${ref}".` } : ev;
   const a = parseAffectedClaim(affectedClaim);
   if (!a.ok) return { ok: false, error: a.error };
   const f = parseFixedClaim(fixedClaim);
   if (!f.ok) return { ok: false, error: f.error };
-  const ev = await evaluate(vuln);
-  if (!ev.ok) return ev;
   const r = checkClaims({ universe: ev.product.universe, affected: ev.affected, terms: a.terms, claimedFixed: f.versions, fixes: ev.coverage.fixes, shipped: ev.product.shipped });
-  if (save) await store.saveVuln({ ...vuln, claims: { affectedClaim: String(affectedClaim), fixedClaim: String(fixedClaim ?? ''), on: todayUtc() } });
+  let saved = false;
+  if (save && (await jira.hasIssuePermission(vuln.issueKey, 'EDIT_ISSUES'))) {
+    await store.saveVuln({ ...vuln, claims: { affectedClaim: String(affectedClaim), fixedClaim: String(fixedClaim ?? ''), on: todayUtc() } });
+    saved = true;
+  }
   return {
     ok: true,
     workItem: vuln.issueKey,
+    saved,
     parsedAffected: a.echo,
     parsedFixed: f.versions,
     misses: r.misses,
@@ -432,6 +464,7 @@ export async function listGaps({ projectKey, severity, includeScheduled = false 
       if (severity && vuln.severity !== String(severity).toLowerCase()) continue;
       const ev = await evaluate(vuln);
       if (!ev.ok) {
+        if (ev.status === 403 || ev.status === 404) continue;
         rows.push({ workItem: vuln.issueKey, error: ev.error });
         continue;
       }
@@ -448,13 +481,15 @@ export async function portfolio() {
   const products = [];
   for (const pk of await store.listProductKeys()) {
     const pv = await productView(pk);
+    if (!pv.ok && (pv.status === 403 || pv.status === 404)) continue;
     const vulns = [];
     for (const vuln of await store.listVulns(pk)) {
       const ev = await evaluate(vuln);
       if (ev.ok) {
         vulns.push({ workItem: vuln.issueKey, summary: ev.item.summary, advisoryId: vuln.advisoryId ?? null, severity: vuln.severity, overall: ev.coverage.overall, missingLines: ev.coverage.gaps, scheduledLines: ev.coverage.scheduled, affected: ev.affected.length, notation: ev.notation, stale: ev.stale });
-        await writeCache(ev);
-      } else vulns.push({ workItem: vuln.issueKey, error: ev.error });
+      } else if (ev.status !== 403 && ev.status !== 404) {
+        vulns.push({ workItem: vuln.issueKey, error: ev.error });
+      }
     }
     vulns.sort((a, b) => (ORDER[a.overall] ?? 9) - (ORDER[b.overall] ?? 9) || String(a.workItem).localeCompare(String(b.workItem), undefined, { numeric: true }));
     products.push({
