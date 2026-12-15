@@ -44,7 +44,7 @@ It is hard to get right. Atlassian's Security Bug Fix Policy requires a bug-fix 
 | `src/frontend/` | UI Kit global page, issue panel and full-width record view |
 | `skills/` | The Rovo skill and an open `SKILL.md` for third-party agents |
 | `research/` | The Python standard-library oracle and its expected output, written before any app code |
-| `test/` | 20 test groups |
+| `test/` | 24 tests |
 
 JQL examples: `patchlineCoverage = gaps`, `patchlineSeverity = critical AND patchlineCoverage != complete`, `patchlineAffected > 20`.
 
@@ -56,9 +56,11 @@ Patchline makes no external calls. It stores release-line settings and vulnerabi
 npm test
 ```
 
-20 test groups with Node's built-in runner (Node.js 22 or later; no install needed). The golden tests reproduce every number of the independent Python oracle in `research/` (coverage rows and reasons, affected versions, ranges, CVE blocks, answers, stale records, draft checks, policy templates), plus edge cases and a 400-case property test that the CVE evaluator agrees with the affected predicate and that the ranges are minimal.
+24 tests with Node's built-in runner (Node.js 22 or later; no install needed). The 20 engine tests reproduce every number of the independent Python oracle in `research/` (coverage rows and reasons, affected versions, ranges, CVE blocks, answers, stale records, draft checks, policy templates), plus edge cases and a 400-case property test that the CVE evaluator agrees with the affected predicate and that the ranges are minimal. Four additional security regression tests verify Jira/Confluence permission guards (`ADMINISTER_PROJECTS`, `EDIT_ISSUES`), read-only portfolio visibility filtering without leaking restricted issues, and Jira-only Confluence fallback handling.
 
 ## Deploy your own copy
+
+> **For judges:** A pre-deployed copy is available via the shareable install link on the [Devpost project page](https://devpost.com/software/patchline). Patchline runs natively on Forge (**Runs on Atlassian**, 0 external egress).
 
 You need Node.js 22 or later, the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/) and a Jira site where you are an admin (a free developer site works).
 
